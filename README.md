@@ -45,8 +45,16 @@ Managed functions in Static Web Apps have no managed identity, so the API signs 
 
 1. Create an app registration and a client secret in Microsoft Entra ID.
 2. In the database, run `.add database climate viewers ('aadapp=<client-id>;<tenant-id>')`.
-3. Create a Static Web App (Free) with app location `src/HomeSense.Web`, API location `src/HomeSense.Api` and output location `wwwroot`.
-4. In its environment variables, set `KustoCluster`, `KustoDatabase`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`.
+3. Create a Static Web App (Free). In its environment variables, set `KustoCluster`, `KustoDatabase`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`.
+4. Publish both projects and deploy them with the app's deployment token in `SWA_CLI_DEPLOYMENT_TOKEN`:
+
+```text
+dotnet publish src/HomeSense.Web -c Release -o publish/web
+dotnet publish src/HomeSense.Api -c Release -o publish/api
+npx @azure/static-web-apps-cli deploy publish/web/wwwroot --api-location publish/api --api-language dotnetisolated --api-version 10.0 --env production
+```
+
+The client secret expires after the period chosen when it was created; renew it with `az ad app credential reset` and update `AZURE_CLIENT_SECRET`.
 
 ## plant-monitor
 
