@@ -32,22 +32,23 @@
 	}
 </MudToggleGroup>
 
-@foreach (var (field, series) in _charts)
+@foreach (var (field, series, options) in _charts)
 {
 	<MudPaper Class="pa-4 mb-4" Elevation="2">
 		<MudText Typo="Typo.subtitle2">@Label(field) (@Unit(field))</MudText>
-		<MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="series" ChartOptions="_options" Width="100%" Height="250px" MatchBoundsToSize="true" />
+		<MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="series" ChartOptions="options" Width="100%" Height="250px" MatchBoundsToSize="true" />
 	</MudPaper>
 }
 
 @code {
 	static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(3);
 	static readonly string[] FieldOrder = ["temperature", "humidity", "moisture"];
-	static readonly Dictionary<string, (string Label, string Unit)> Fields = new()
+	// MudBlazor has no Y-axis minimum, so known fields start at zero and end at Max unless a value is higher.
+	static readonly Dictionary<string, (string Label, string Unit, double Max)> Fields = new()
 	{
-		["temperature"] = ("Temperature", "°C"),
-		["humidity"] = ("Humidity", "%"),
-		["moisture"] = ("Soil moisture", "%"),
+		["temperature"] = ("Temperature", "°C", 40),
+		["humidity"] = ("Humidity", "%", 100),
+		["moisture"] = ("Soil moisture", "%", 100),
 	};
 	static readonly Dictionary<string, (TimeSpan Spacing, string Format)> TimeAxis = new()
 	{
@@ -59,8 +60,7 @@
 
 	readonly PeriodicTimer _timer = new(TimeSpan.FromMinutes(1));
 	List<Reading> _latest = [];
-	List<(string Field, List<ChartSeries<double>> Series)> _charts = [];
-	TimeSeriesChartOptions _options = new();
+	List<(string Field, List<ChartSeries<double>> Series, TimeSeriesChartOptions Options)> _charts = [];
 	string _range = "24h";
 	string? _error;
 
@@ -94,9 +94,8 @@
 
 			_latest = latest.OrderBy(r => r.Device).ThenBy(r => Order(r.Field)).ToList();
 			_charts = history.GroupBy(r => r.Field).OrderBy(f => Order(f.Key))
-				.Select(f => (f.Key, f.GroupBy(r => (r.Device, r.Sensor)).Select(s => new ChartSeries<double> { Name = s.Key.Device, Data = s.Select(r => new TimeValue<double>(r.Timestamp.ToLocalTime(), r.Value)).ToArray(), Visible = true }).ToList()))
+				.Select(f => (f.Key, f.GroupBy(r => (r.Device, r.Sensor)).Select(s => new ChartSeries<double> { Name = s.Key.Device, Data = s.Select(r => new TimeValue<double>(r.Timestamp.ToLocalTime(), r.Value)).ToArray(), Visible = true }).ToList(), Options(f.Key)))
 				.ToList();
-			_options = new() { TimeLabelSpacing = TimeAxis[_range].Spacing, TimeLabelFormat = TimeAxis[_range].Format, TooltipTimeLabelFormat = "dd.MM. HH:mm", ShowLegend = false };
 			_error = null;
 		}
 		catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException)
@@ -104,6 +103,16 @@
 			_error = $"Couldn't load readings: {e.Message}";
 		}
 	}
+
+	TimeSeriesChartOptions Options(string field) => new()
+	{
+		TimeLabelSpacing = TimeAxis[_range].Spacing,
+		TimeLabelFormat = TimeAxis[_range].Format,
+		TooltipTimeLabelFormat = "dd.MM. HH:mm",
+		ShowLegend = false,
+		YAxisRequireZeroPoint = Fields.ContainsKey(field),
+		YAxisSuggestedMax = Fields.TryGetValue(field, out var f) ? f.Max : null,
+	};
 
 	static int Order(string field) => Array.IndexOf(FieldOrder, field) is var i and >= 0 ? i : FieldOrder.Length;
 	static string Label(string field) => Fields.TryGetValue(field, out var f) ? f.Label : field;

@@ -1,8 +1,22 @@
 @inherits LayoutComponentBase
 
-<MudThemeProvider />
+<MudThemeProvider @ref="_theme" @bind-IsDarkMode="_dark" />
 <MudPopoverProvider />
 
 <MudContainer MaxWidth="MaxWidth.Medium" Class="py-4">
 	@Body
 </MudContainer>
+
+@code {
+	MudThemeProvider _theme = null!;
+	bool _dark;
+
+	// The provider only reacts to system theme changes, so the starting value is read here.
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (!firstRender)
+			return;
+		_dark = await _theme.GetSystemDarkModeAsync();
+		StateHasChanged();
+	}
+}
