@@ -1,0 +1,29 @@
+// Run in the Azure Data Explorer database, one command at a time (blank lines separate commands).
+// Event Hubs data connection: table RawTelemetry, format JSON, mapping RawTelemetryMapping,
+// event system property x-opt-enqueued-time, consumer group $Default.
+
+.create-merge table RawTelemetry (Timestamp: datetime, Payload: dynamic)
+
+.create-or-alter table RawTelemetry ingestion json mapping 'RawTelemetryMapping'
+'[{"column":"Timestamp","Properties":{"Path":"$.x-opt-enqueued-time"}},{"column":"Payload","Properties":{"Path":"$"}}]'
+
+// The default batching delay is 5 minutes; 30 seconds shows new data sooner.
+.alter table RawTelemetry policy ingestionbatching '{"MaximumBatchingTimeSpan":"00:00:30"}'
+
+// Raw messages only feed the update policy below.
+.alter-merge table RawTelemetry policy retention softdelete = 1d recoverability = disabled
+
+.create-merge table Readings (Timestamp: datetime, Device: string, Sensor: string, Metric: string, Field: string, Value: real)
+
+// One row per sensor field; configuration messages have no "sensor" key and are skipped.
+.create-or-alter function ExpandReadings() {
+    RawTelemetry
+    | where isnotempty(tostring(Payload.sensor))
+    | extend Fields = bag_remove_keys(Payload, dynamic(['device', 'sensor', 'metric', 'x-opt-enqueued-time']))
+    | mv-expand bagexpansion=array Fields
+    | project Timestamp, Device = tostring(Payload.device), Sensor = tostring(Payload.sensor), Metric = tostring(Payload.metric), Field = tostring(Fields[0]), Value = toreal(Fields[1])
+}
+
+.alter table Readings policy update @'[{"IsEnabled":true,"Source":"RawTelemetry","Query":"ExpandReadings()","IsTransactional":false}]'
+
+// Example: Readings | summarize avg(Value) by bin(Timestamp, 1h), Device, Sensor, Field
