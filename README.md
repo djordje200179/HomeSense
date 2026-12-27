@@ -14,7 +14,9 @@ Every device publishes JSON through Azure IoT Hub and Event Hubs into one Azure 
 
 ## Azure pipeline
 
-IoT Hub (free F1, 8,000 messages/day) routes every device message to the `telemetry` event hub of an Event Hubs Basic namespace (about $11/month). A free Azure Data Explorer cluster (<https://aka.ms/kustofree>) reads it through an Event Hubs data connection. Run `adx-setup.kql` in the cluster's database first: it creates `RawTelemetry` and flattens each message into `Readings(Timestamp, Device, Sensor, Metric, Field, Value)`.
+IoT Hub (free F1, 8,000 messages/day) routes every device message to the `telemetry` event hub of an Event Hubs Basic namespace (about $11/month). Run `adx-setup.kql` in the `HomeSense` database on a [free Azure Data Explorer cluster](https://aka.ms/kustofree). It creates `RawTelemetry` and flattens each message into `Readings(Timestamp, Device, Sensor, Metric, Field, Value)`.
+
+Under **Data connections**, connect `telemetry` (consumer group `$Default`) to `RawTelemetry` using JSON and `RawTelemetryMapping`. Include the `x-opt-enqueued-time` system property for the reading timestamp.
 
 Each sensor published every minute uses 1,440 messages per day, so the free hub fits five sensors.
 
@@ -44,7 +46,7 @@ Open <http://localhost:4280>; the Static Web Apps CLI proxies `/api` to the Func
 Managed functions in Static Web Apps have no managed identity, so the API signs in to Azure Data Explorer as a service principal:
 
 1. Create an app registration and a client secret in Microsoft Entra ID.
-2. In the database, run `.add database climate viewers ('aadapp=<client-id>;<tenant-id>')`.
+2. In the database, run `.add database HomeSense viewers ('aadapp=<client-id>;<tenant-id>')`.
 3. Create a Static Web App (Free). In its environment variables, set `KustoCluster`, `KustoDatabase`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`.
 4. Publish both projects and deploy them with the app's deployment token in `SWA_CLI_DEPLOYMENT_TOKEN`:
 

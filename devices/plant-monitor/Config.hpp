@@ -11,7 +11,7 @@ namespace cfg {
     constexpr int  SOIL_DRY_ADC = 800;
     constexpr int  SOIL_WET_ADC = 350;
 
-    constexpr char     MQTT_BROKER[]          = "iot-climate-bejxs.azure-devices.net";
+    constexpr char     MQTT_BROKER[]          = "iot-homesense-bejxs.azure-devices.net";
     constexpr uint16_t MQTT_PORT              = 8883;
     constexpr uint16_t MQTT_BUFFER_SIZE       = 512;
     constexpr uint16_t MQTT_SOCKET_TIMEOUT_S  = 5;
