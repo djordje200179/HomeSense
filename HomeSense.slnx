@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HomeSense.Api/HomeSense.Api.csproj" />
+    <Project Path="src/HomeSense.Shared/HomeSense.Shared.csproj" />
+    <Project Path="src/HomeSense.Web/HomeSense.Web.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,114 @@
+@page "/"
+@implements IDisposable
+@inject HttpClient Http
+
+<PageTitle>HomeSense</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">HomeSense</MudText>
+
+@if (_error is not null)
+{
+	<MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+<MudGrid Class="mb-4">
+	@foreach (var reading in _latest)
+	{
+		var age = DateTime.UtcNow - reading.Timestamp;
+		<MudItem xs="12" sm="4">
+			<MudPaper Class="pa-4" Elevation="2">
+				<MudText Typo="Typo.subtitle2">@Label(reading.Field)</MudText>
+				<MudText Typo="Typo.h3">@reading.Value.ToString("0.#") @Unit(reading.Field)</MudText>
+				<MudText Typo="Typo.caption" Color="@(age > StaleAfter ? Color.Error : Color.Default)">@reading.Device · @Ago(age)</MudText>
+			</MudPaper>
+		</MudItem>
+	}
+</MudGrid>
+
+<MudToggleGroup T="string" Value="_range" ValueChanged="SetRange" Color="Color.Primary" Size="Size.Small" Class="mb-4">
+	@foreach (var range in Ranges.Hours.Keys)
+	{
+		<MudToggleItem Value="range" Text="@range" />
+	}
+</MudToggleGroup>
+
+@foreach (var (field, series) in _charts)
+{
+	<MudPaper Class="pa-4 mb-4" Elevation="2">
+		<MudText Typo="Typo.subtitle2">@Label(field) (@Unit(field))</MudText>
+		<MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="series" ChartOptions="_options" Width="100%" Height="250px" MatchBoundsToSize="true" />
+	</MudPaper>
+}
+
+@code {
+	static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(3);
+	static readonly string[] FieldOrder = ["temperature", "humidity", "moisture"];
+	static readonly Dictionary<string, (string Label, string Unit)> Fields = new()
+	{
+		["temperature"] = ("Temperature", "°C"),
+		["humidity"] = ("Humidity", "%"),
+		["moisture"] = ("Soil moisture", "%"),
+	};
+	static readonly Dictionary<string, (TimeSpan Spacing, string Format)> TimeAxis = new()
+	{
+		["1h"] = (TimeSpan.FromMinutes(10), "HH:mm"),
+		["24h"] = (TimeSpan.FromHours(3), "HH:mm"),
+		["7d"] = (TimeSpan.FromDays(1), "dd.MM."),
+		["30d"] = (TimeSpan.FromDays(5), "dd.MM."),
+	};
+
+	readonly PeriodicTimer _timer = new(TimeSpan.FromMinutes(1));
+	List<Reading> _latest = [];
+	List<(string Field, List<ChartSeries<double>> Series)> _charts = [];
+	TimeSeriesChartOptions _options = new();
+	string _range = "24h";
+	string? _error;
+
+	protected override async Task OnInitializedAsync()
+	{
+		await Load();
+		_ = RefreshEveryMinute();
+	}
+
+	async Task RefreshEveryMinute()
+	{
+		while (await _timer.WaitForNextTickAsync())
+		{
+			await Load();
+			StateHasChanged();
+		}
+	}
+
+	async Task SetRange(string range)
+	{
+		_range = range;
+		await Load();
+	}
+
+	async Task Load()
+	{
+		try
+		{
+			var latest = await Http.GetFromJsonAsync<List<Reading>>("api/readings/latest") ?? [];
+			var history = await Http.GetFromJsonAsync<List<Reading>>($"api/readings/history?range={_range}") ?? [];
+
+			_latest = latest.OrderBy(r => r.Device).ThenBy(r => Order(r.Field)).ToList();
+			_charts = history.GroupBy(r => r.Field).OrderBy(f => Order(f.Key))
+				.Select(f => (f.Key, f.GroupBy(r => (r.Device, r.Sensor)).Select(s => new ChartSeries<double> { Name = s.Key.Device, Data = s.Select(r => new TimeValue<double>(r.Timestamp.ToLocalTime(), r.Value)).ToArray(), Visible = true }).ToList()))
+				.ToList();
+			_options = new() { TimeLabelSpacing = TimeAxis[_range].Spacing, TimeLabelFormat = TimeAxis[_range].Format, TooltipTimeLabelFormat = "dd.MM. HH:mm", ShowLegend = false };
+			_error = null;
+		}
+		catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException)
+		{
+			_error = $"Couldn't load readings: {e.Message}";
+		}
+	}
+
+	static int Order(string field) => Array.IndexOf(FieldOrder, field) is var i and >= 0 ? i : FieldOrder.Length;
+	static string Label(string field) => Fields.TryGetValue(field, out var f) ? f.Label : field;
+	static string Unit(string field) => Fields.TryGetValue(field, out var f) ? f.Unit : "";
+	static string Ago(TimeSpan age) => age.TotalMinutes < 1 ? "just now" : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} min ago" : age.TotalDays < 1 ? $"{(int)age.TotalHours} h ago" : $"{(int)age.TotalDays} d ago";
+
+	public void Dispose() => _timer.Dispose();
+}

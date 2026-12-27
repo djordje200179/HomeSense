@@ -1,1 +1,5 @@
 Secrets.hpp
+bin/
+obj/
+.vs/
+local.settings.json

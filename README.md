@@ -1,9 +1,12 @@
 # HomeSense
 
-Home sensors that send telemetry to Azure. A family web app to view the readings is planned.
+Home sensors that send telemetry to Azure, and a public web app that shows the readings.
 
 ```text
 devices/plant-monitor/   ESP8266 firmware (Arduino): DHT11, soil moisture, OLED
+src/HomeSense.Web/       Blazor WebAssembly dashboard (MudBlazor)
+src/HomeSense.Api/       Azure Functions API that queries Azure Data Explorer
+src/HomeSense.Shared/    Models shared by the web app and the API
 adx-setup.kql            Azure Data Explorer database schema
 ```
 
@@ -14,6 +17,36 @@ Every device publishes JSON through Azure IoT Hub and Event Hubs into one Azure 
 IoT Hub (free F1, 8,000 messages/day) routes every device message to the `telemetry` event hub of an Event Hubs Basic namespace (about $11/month). A free Azure Data Explorer cluster (<https://aka.ms/kustofree>) reads it through an Event Hubs data connection. Run `adx-setup.kql` in the cluster's database first: it creates `RawTelemetry` and flattens each message into `Readings(Timestamp, Device, Sensor, Metric, Field, Value)`.
 
 Each sensor published every minute uses 1,440 messages per day, so the free hub fits five sensors.
+
+## Web app
+
+A public dashboard with no sign-in. It shows the latest value of every field, and charts for the last hour, 24 hours, 7 days or 30 days, and it refreshes every minute. A reading older than 3 minutes is shown in red. It is built for Azure Static Web Apps (Free): the Blazor WebAssembly app is the static content, and the Functions project is its managed API under `/api`.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/readings/latest` | The newest value of each device, sensor and field from the last 30 days. |
+| `GET /api/readings/history?range=24h` | Averages for `1h`, `24h`, `7d` or `30d`, in about 120 points per field (at least 1 minute apart). |
+
+### Run locally
+
+Needs the .NET 10 SDK, Azure Functions Core Tools 4 and an `az login` account that can read the database. Set `KustoCluster` and `KustoDatabase` in `src/HomeSense.Api/local.settings.json` (git-ignored), then run each line in its own terminal:
+
+```text
+cd src/HomeSense.Api && func start
+dotnet run --project src/HomeSense.Web --launch-profile http
+npx @azure/static-web-apps-cli start http://localhost:5218 --api-devserver-url http://localhost:7071
+```
+
+Open <http://localhost:4280>; the Static Web Apps CLI proxies `/api` to the Functions host like Azure does.
+
+### Deploy
+
+Managed functions in Static Web Apps have no managed identity, so the API signs in to Azure Data Explorer as a service principal:
+
+1. Create an app registration and a client secret in Microsoft Entra ID.
+2. In the database, run `.add database climate viewers ('aadapp=<client-id>;<tenant-id>')`.
+3. Create a Static Web App (Free) with app location `src/HomeSense.Web`, API location `src/HomeSense.Api` and output location `wwwroot`.
+4. In its environment variables, set `KustoCluster`, `KustoDatabase`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`.
 
 ## plant-monitor
 
